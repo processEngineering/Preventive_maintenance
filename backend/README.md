@@ -259,7 +259,7 @@ not automatically start PM2 after reboot.
 - `GET /healthz` checks that the process is running.
 - `GET /api/version` identifies the running API build without querying the database.
   The batch checklist build should return
-  `{"service":"mtc-postgres-api","build":"checklist-batch-2026-10-28"}` through Vercel.
+  `{"service":"mtc-postgres-api","build":"checklist-workflow-hardening-2026-11-04"}` through Vercel.
 - `GET /readyz` runs only `SELECT 1 FROM public.profiles LIMIT 1` and returns
   `{"status":"ready","database":"connected"}` on success. It returns a generic
   `503` response on connection/query failure and does not return database details.
@@ -412,7 +412,7 @@ Do not use `MAX(id) + 1` or broaden the runtime role to work around missing ID
 generation.
 
 After applying grants, restart the API from the deployed `backend` folder and check
-`/api/version` for `checklist-batch-2026-10-28`. Then smoke-test one read and one
+`/api/version` for `checklist-workflow-hardening-2026-11-04`. Then smoke-test one read and one
 submission per workflow against the test database before considering the migration
 complete. The automated test suite uses a stub pool and does not apply or validate
 database grants.

@@ -332,7 +332,7 @@ const WRITE_POLICIES = {
   },
   pohm_items: {
     POST: [{
-      roles: ['ENGINEER'],
+      roles: ['OPERATOR'],
       columns: ['machine_name', 'work_type', 'start_time', 'end_time', 'problem_desc', 'action_taken', 'spare_parts', 'recommendations', 'engineer_name', 'engineer_signature']
     }],
     PATCH: [
@@ -341,7 +341,7 @@ const WRITE_POLICIES = {
     ]
   },
   pohm_log: {
-    POST: [{ roles: ['ENGINEER'], columns: ['item_id', 'engineer_status', 'engineer_note'] }],
+    POST: [{ roles: ['OPERATOR'], columns: ['item_id', 'engineer_status', 'engineer_note'] }],
     PATCH: [
       { roles: ['SUPERVISOR', 'SUPERINTENDENT'], columns: ['spv_status', 'spv_note', 'manager_status'] },
       { roles: ['MANAGER'], columns: ['manager_status', 'manager_note'] }
@@ -375,6 +375,12 @@ const WRITE_POLICIES = {
     POST: [{ roles: ['OPERATOR'], columns: ['log_id', 'item_id', 'status', 'keterangan'] }],
     PATCH: [{ roles: ['SUPERVISOR', 'KOORDINATOR'], columns: ['status_koordinator', 'keterangan_koordinator'] }]
   }
+};
+const ROLE_ALIASES = {
+  'OPERATOR | PELAKSANA': ['OPERATOR'],
+  'SUPERVISOR | KOORDINATOR': ['SUPERVISOR', 'KOORDINATOR'],
+  'JUNIOR MANAGER PRODUKSI': ['PRODUKSI'],
+  'JUNIOR MANAGER PPC': ['PPC']
 };
 const SESSION_COOKIE = 'mtc_session';
 const SIGNATURE_BUCKET = 'signatures';
@@ -753,7 +759,9 @@ async function parseSelection(pool, table, value, columns) {
 function policyAllows(table, method, role, columns) {
   const policies = WRITE_POLICIES[table]?.[method] || [];
   return policies.some((policy) =>
-    policy.roles.some((requiredRole) => role.includes(requiredRole)) &&
+    policy.roles.some((requiredRole) =>
+      role === requiredRole || ROLE_ALIASES[role]?.includes(requiredRole)
+    ) &&
     columns.every((column) => policy.columns.includes(column))
   );
 }

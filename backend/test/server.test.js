@@ -50,12 +50,22 @@ const chslrColumns = {
     'id', 'bulan', 'nama_superintendent', 'catatan_superintendent',
     'tanda_tangan_superintendent', 'created_at'
   ],
+  jpdo_approval_ppc: ['id', 'bulan', 'nama_ppc', 'catatan_ppc', 'tanda_tangan_ppc'],
+  jpdo_approval_produksi: [
+    'id', 'bulan', 'nama_produksi', 'catatan_produksi', 'tanda_tangan_produksi'
+  ],
   ppw_log: [
     'id', 'nama_operator', 'status_hasil', 'qc_check', 'keterangan', 'nama_spv',
     'catatan_akhir', 'ttd_spv', 'bagian', 'tanggal', 'nama_part', 'job_desc',
     'estimasi_waktu', 'waktu_mulai', 'waktu_selesai', 'nama_superintendent',
     'catatan_superintendent', 'ttd_superintendent', 'status_approval', 'created_at'
-  ]
+  ],
+  pohm_items: [
+    'id', 'machine_name', 'work_type', 'start_time', 'end_time', 'problem_desc',
+    'action_taken', 'spare_parts', 'recommendations', 'engineer_name', 'engineer_signature',
+    'spv_name', 'spv_signature', 'manager_name', 'manager_signature'
+  ],
+  pohm_log: ['id', 'item_id', 'engineer_status', 'engineer_note']
 };
 const pool = {
   async query(sql, values = []) {
@@ -165,7 +175,7 @@ test('API version endpoint identifies the backend build without database access'
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     service: 'mtc-postgres-api',
-    build: 'checklist-batch-2026-10-28'
+    build: 'checklist-workflow-hardening-2026-11-04'
   });
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.equal(queries.length, 0);
@@ -581,6 +591,111 @@ test('CHSLR writes are parameterized and reject fields outside the current role'
     body: JSON.stringify({ status_verifikasi: true })
   });
   assert.equal(forbiddenUpdate.status, 403);
+});
+
+test('POHM engineer workflow is writable by the operator role only', async () => {
+  const originalRole = authUser.jabatan;
+  try {
+    authUser.jabatan = 'OPERATOR | PELAKSANA';
+    const operatorCookie = await createSessionCookie();
+    const item = await fetch(`${baseUrl}/api/data/pohm_items`, {
+      method: 'POST',
+      headers: { Cookie: operatorCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        machine_name: 'Machine 1',
+        work_type: 'Repair',
+        start_time: '2026-11-04T08:00:00.000Z',
+        end_time: '2026-11-04T09:00:00.000Z',
+        problem_desc: 'Test problem',
+        action_taken: 'Test action',
+        spare_parts: [],
+        recommendations: '',
+        engineer_name: 'Test Operator',
+        engineer_signature: null
+      })
+    });
+    assert.equal(item.status, 201);
+
+    const log = await fetch(`${baseUrl}/api/data/pohm_log`, {
+      method: 'POST',
+      headers: { Cookie: operatorCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        item_id: 'pohm-item-1',
+        engineer_status: 'Submitted',
+        engineer_note: 'Test submission'
+      })
+    });
+    assert.equal(log.status, 201);
+
+    authUser.jabatan = 'SUPERINTENDENT';
+    const superintendentCookie = await createSessionCookie();
+    const forbiddenItem = await fetch(`${baseUrl}/api/data/pohm_items`, {
+      method: 'POST',
+      headers: { Cookie: superintendentCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ machine_name: 'Machine 1' })
+    });
+    assert.equal(forbiddenItem.status, 403);
+  } finally {
+    authUser.jabatan = originalRole;
+  }
+});
+
+test('junior PPC and production roles cannot inherit manager write access', async () => {
+  const originalRole = authUser.jabatan;
+  try {
+    authUser.jabatan = 'JUNIOR MANAGER PPC';
+    const ppcCookie = await createSessionCookie();
+    const ppcApproval = await fetch(`${baseUrl}/api/data/jpdo_approval_ppc`, {
+      method: 'POST',
+      headers: { Cookie: ppcCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        bulan: '2026-11',
+        nama_ppc: 'Test PPC',
+        catatan_ppc: '',
+        tanda_tangan_ppc: 'sig.png'
+      })
+    });
+    assert.equal(ppcApproval.status, 201);
+
+    const ppcManagerUpdate = await fetch(`${baseUrl}/api/data/pohm_items?eq[id]=item-1`, {
+      method: 'PATCH',
+      headers: { Cookie: ppcCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ manager_name: 'Test PPC', manager_signature: 'sig.png' })
+    });
+    assert.equal(ppcManagerUpdate.status, 403);
+
+    authUser.jabatan = 'JUNIOR MANAGER PRODUKSI';
+    const productionCookie = await createSessionCookie();
+    const productionApproval = await fetch(`${baseUrl}/api/data/jpdo_approval_produksi`, {
+      method: 'POST',
+      headers: { Cookie: productionCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        bulan: '2026-11',
+        nama_produksi: 'Test Produksi',
+        catatan_produksi: '',
+        tanda_tangan_produksi: 'sig.png'
+      })
+    });
+    assert.equal(productionApproval.status, 201);
+
+    const productionManagerUpdate = await fetch(`${baseUrl}/api/data/pohm_items?eq[id]=item-1`, {
+      method: 'PATCH',
+      headers: { Cookie: productionCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ manager_name: 'Test Produksi', manager_signature: 'sig.png' })
+    });
+    assert.equal(productionManagerUpdate.status, 403);
+
+    authUser.jabatan = 'MANAGER';
+    const managerCookie = await createSessionCookie();
+    const managerUpdate = await fetch(`${baseUrl}/api/data/pohm_items?eq[id]=item-1`, {
+      method: 'PATCH',
+      headers: { Cookie: managerCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ manager_name: 'Test Manager', manager_signature: 'sig.png' })
+    });
+    assert.equal(managerUpdate.status, 200);
+  } finally {
+    authUser.jabatan = originalRole;
+  }
 });
 
 test('CHSLR approval fields are writable only through the matching workflow roles', async () => {
