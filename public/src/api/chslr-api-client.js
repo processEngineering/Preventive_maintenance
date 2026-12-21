@@ -223,6 +223,14 @@
                                 publicUrl: `/api/storage/${encodeURIComponent(bucket)}/${encodeURIComponent(key)}`
                             }
                         };
+                    },
+                    getLegacyPublicUrl(key) {
+                        if (bucket !== "signatures" ||
+                            typeof key !== "string" ||
+                            !/^[A-Za-z0-9._-]{1,120}$/.test(key)) {
+                            return null;
+                        }
+                        return `https://dsyvlavphvrdidmodokd.supabase.co/storage/v1/object/public/signatures/${encodeURIComponent(key)}`;
                     }
                 };
             }

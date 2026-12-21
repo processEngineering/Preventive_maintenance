@@ -424,6 +424,24 @@
         }
         const _sb = window.mtcApiClient;
 
+        function showSignature(container, src, className, legacyKey) {
+            const image = document.createElement('img');
+            image.className = className;
+            image.crossOrigin = 'anonymous';
+
+            const legacyUrl = legacyKey
+                ? _sb.storage.from('signatures').getLegacyPublicUrl(legacyKey)
+                : null;
+            if (legacyUrl) {
+                image.addEventListener('error', () => {
+                    image.src = legacyUrl;
+                }, { once: true });
+            }
+
+            image.src = src;
+            container.replaceChildren(image);
+        }
+
         async function setupDynamicNavigation() {
             try {
                 const { data: { session } } = await _sb.auth.getSession();
@@ -710,12 +728,11 @@
                 cellPel.className = "col-date";
                 if(dayRes.length > 0) {
                     let pUrl = dayRes[0].signature;
-                    // Cek kalau nama file berakhiran .png, ambil Public URL-nya dari Supabase
-                    if(pUrl && pUrl.includes('.png')) {
+                    const legacyKey = pUrl && pUrl.endsWith('.png') ? pUrl : null;
+                    if(legacyKey) {
                         pUrl = _sb.storage.from('signatures').getPublicUrl(pUrl).data.publicUrl;
                     }
-                    // Tambahkan crossorigin="anonymous" untuk keamanan PDF Download
-                    cellPel.innerHTML = `<img src="${pUrl}" class="sig-img" crossorigin="anonymous">`;
+                    showSignature(cellPel, pUrl, 'sig-img', legacyKey);
                 }
 
                 // 2. Koordinator
@@ -726,11 +743,11 @@
                 // Pastikan ada data hari itu & ada TTD di database
                 if(hasData && log && log.signature_koordinator) {
                     let kUrl = log.signature_koordinator;
-                    // Cek kalau nama file berakhiran .png, ambil Public URL-nya dari Supabase
-                    if(kUrl && kUrl.includes('.png')) {
+                    const legacyKey = kUrl.endsWith('.png') ? kUrl : null;
+                    if(legacyKey) {
                         kUrl = _sb.storage.from('signatures').getPublicUrl(kUrl).data.publicUrl;
                     }
-                    cellCek.innerHTML = `<img src="${kUrl}" class="sig-img" crossorigin="anonymous">`;
+                    showSignature(cellCek, kUrl, 'sig-img', legacyKey);
                 }
             }
 
@@ -741,12 +758,11 @@
             // LOGIKA: Jika Log ada DAN kolom signature_superintendent tidak kosong/null
             if(log && log.signature_superintendent) {
                 let sUrl = log.signature_superintendent;
-                // Cek kalau nama file berakhiran .png, ambil Public URL-nya dari Supabase
-                if(sUrl && sUrl.includes('.png')) {
+                const legacyKey = sUrl.endsWith('.png') ? sUrl : null;
+                if(legacyKey) {
                     sUrl = _sb.storage.from('signatures').getPublicUrl(sUrl).data.publicUrl;
                 }
-                // Tampilkan gambar dengan class super-img (yang sudah ada filter warnanya)
-                supBox.innerHTML = `<img src="${sUrl}" class="super-img" crossorigin="anonymous">`;
+                showSignature(supBox, sUrl, 'super-img', legacyKey);
                 supName.innerText = `${log.superintendent_nama || '........................'}`;
             } else {
                 supBox.innerHTML = "";
