@@ -798,17 +798,17 @@
             btnPrint.style.display = 'none';
 
             try {
-                const { data: logData, error: logError } = await client
+                const { data: logRows, error: logError } = await client
                     .from('pmw_log')
                     .select('*')
                     .eq('mesin', mesin)
                     .gte('tanggal', awalBulan)
                     .lte('tanggal', akhirBulan)
                     .order('tanggal', { ascending: false })
-                    .limit(1)
-                    .single();
+                    .order('id', { ascending: false });
 
-                if (logError || !logData) {
+                if (logError) throw logError;
+                if (!logRows || logRows.length === 0) {
                     const namaBulan = new Date(`${bulanThn}-01`).toLocaleString('id-ID', { month: 'long', year: 'numeric' });
                     emptyState.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger)"></i><br>Laporan untuk Mesin <b>${mesin}</b> pada bulan <b>${namaBulan}</b> tidak ditemukan.`;
                     return;
@@ -824,6 +824,12 @@
 
                 if (repError) throw repError;
 
+                const reportDates = new Set(
+                    monthlyReports.map(report => getCalendarDate(report.tanggal)).filter(Boolean)
+                );
+                const logData = logRows.find(
+                    log => reportDates.has(getCalendarDate(log.tanggal))
+                ) || logRows[0];
                 const targetTanggal = getCalendarDate(logData.tanggal);
                 const reports = monthlyReports.filter(
                     report => getCalendarDate(report.tanggal) === targetTanggal
@@ -836,7 +842,15 @@
                 tbody.innerHTML = '';
 
                 if (reports.length === 0) {
-                    tbody.innerHTML = `<tr><td colspan="8">Belum ada rincian item checklist pada laporan ini.</td></tr>`;
+                    const row = tbody.insertRow();
+                    const cell = row.insertCell();
+                    cell.colSpan = 8;
+                    if (monthlyReports.length === 0) {
+                        cell.textContent = `Tidak ada rincian checklist untuk ${mesin} pada bulan ${bulanThn}. Tanda tangan tersimpan terpisah dari rincian.`;
+                    } else {
+                        const availableDates = [...reportDates].sort();
+                        cell.textContent = `Ada ${monthlyReports.length} rincian pada bulan ini, tetapi tidak ada yang cocok dengan tanggal laporan ${formatTanggalId(logData.tanggal)}. Tanggal rincian tersedia: ${availableDates.join(', ')}.`;
+                    }
                 } else {
                     reports.forEach((rep, idx) => {
                         let cekB = rep.kondisi === 'B' ? '&#10003;' : '';
