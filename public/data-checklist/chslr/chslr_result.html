@@ -424,31 +424,81 @@
         }
         const _sb = window.mtcApiClient;
 
-        function getSignatureFallbackUrl(key) {
-            if (typeof key !== 'string') return null;
+        function getSignatureFallbackUrl(key, year, month) {
+            if (typeof key !== 'string' || year > 2026 || (year === 2026 && month >= 12)) {
+                return null;
+            }
             if (/^sig_chslr_[A-Za-z0-9._-]+\.png$/.test(key)) {
                 return '../../assets/images/signature/paraf pelaksana.jpeg';
             }
             if (/^sig_koor_[A-Za-z0-9._-]+\.png$/.test(key)) {
                 return '../../assets/images/signature/paraf koordinator.png';
             }
+            if (/^sig_super_[A-Za-z0-9._-]+\.png$/.test(key)) {
+                return '../../assets/images/signature/paraf superintendent.jpeg';
+            }
             return null;
         }
 
-        function showSignature(container, src, className, key) {
-            const image = document.createElement('img');
-            image.className = className;
-            image.crossOrigin = 'anonymous';
-
-            const fallbackUrl = getSignatureFallbackUrl(key);
-            if (fallbackUrl) {
-                image.addEventListener('error', () => {
-                    image.src = fallbackUrl;
-                }, { once: true });
+        async function loadSignatureImage(image, src) {
+            if (typeof src === 'string' && src.startsWith('data:image/')) {
+                image.src = src;
+            } else {
+                const response = await fetch(src, { credentials: 'same-origin' });
+                if (!response.ok) {
+                    return `HTTP ${response.status}`;
+                }
+                const blob = await response.blob();
+                if (!blob.type.startsWith('image/')) {
+                    return 'response was not an image';
+                }
+                const dataUrl = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(reader.result);
+                    reader.onerror = () => reject(reader.error);
+                    reader.readAsDataURL(blob);
+                });
+                image.src = dataUrl;
             }
 
-            image.src = src;
+            try {
+                await image.decode();
+                return null;
+            } catch {
+                return 'image data could not be decoded';
+            }
+        }
+
+        async function showSignature(container, src, className, key, year, month) {
+            const image = document.createElement('img');
+            image.className = className;
             container.replaceChildren(image);
+
+            let failure;
+            try {
+                failure = await loadSignatureImage(image, src);
+            } catch (error) {
+                failure = error.message;
+            }
+            if (!failure) return;
+
+            const fallbackUrl = getSignatureFallbackUrl(key, year, month);
+            if (!fallbackUrl) {
+                console.info(`Signature ${key || '(inline image)'} is unavailable (${failure}); no local fallback applies to ${month}/${year}.`);
+                image.remove();
+                return;
+            }
+
+            console.info(`Signature ${key} is unavailable (${failure}); using local backup ${fallbackUrl}.`);
+            try {
+                failure = await loadSignatureImage(image, fallbackUrl);
+            } catch (error) {
+                failure = error.message;
+            }
+            if (failure) {
+                console.info(`Local signature backup ${fallbackUrl} is unavailable (${failure}).`);
+                image.remove();
+            }
         }
 
         async function setupDynamicNavigation() {
@@ -726,6 +776,7 @@
             // --- TANDA TANGAN (BAGIAN KRUSIAL - UPDATE LOGIC BUCKET/BASE64) ---
             const rPel = document.getElementById('row-pel');
             const rCek = document.getElementById('row-cek');
+            const signatureLoads = [];
             
             while(rPel.cells.length > 1) rPel.deleteCell(1);
             while(rCek.cells.length > 1) rCek.deleteCell(1);
@@ -741,7 +792,7 @@
                     if(signatureKey) {
                         pUrl = _sb.storage.from('signatures').getPublicUrl(pUrl).data.publicUrl;
                     }
-                    showSignature(cellPel, pUrl, 'sig-img', signatureKey);
+                    signatureLoads.push(showSignature(cellPel, pUrl, 'sig-img', signatureKey, t, b));
                 }
 
                 // 2. Koordinator
@@ -756,7 +807,7 @@
                     if(signatureKey) {
                         kUrl = _sb.storage.from('signatures').getPublicUrl(kUrl).data.publicUrl;
                     }
-                    showSignature(cellCek, kUrl, 'sig-img', signatureKey);
+                    signatureLoads.push(showSignature(cellCek, kUrl, 'sig-img', signatureKey, t, b));
                 }
             }
 
@@ -771,12 +822,13 @@
                 if(signatureKey) {
                     sUrl = _sb.storage.from('signatures').getPublicUrl(sUrl).data.publicUrl;
                 }
-                showSignature(supBox, sUrl, 'super-img', signatureKey);
+                signatureLoads.push(showSignature(supBox, sUrl, 'super-img', signatureKey, t, b));
                 supName.innerText = `${log.superintendent_nama || '........................'}`;
             } else {
                 supBox.innerHTML = "";
                 supName.innerText = "........................";
             }
+            await Promise.all(signatureLoads);
         }
 
         window.onload = init;
