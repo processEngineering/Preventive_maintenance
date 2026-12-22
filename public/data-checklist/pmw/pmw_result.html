@@ -722,6 +722,10 @@
             return new Date(dateStr).toLocaleDateString('id-ID', options);
         }
 
+        function getCalendarDate(value) {
+            return /^\d{4}-\d{2}-\d{2}/.exec(String(value || ''))?.[0] || null;
+        }
+
         // --- INIT: Memuat Daftar Mesin Unik ke dalam Dropdown sesuai bulan yg dipilih ---
         async function loadMesinOptions() {
             const dateVal = document.getElementById('filterBulan').value;
@@ -810,16 +814,20 @@
                     return;
                 }
 
-                const targetTanggal = logData.tanggal;
-
-                const { data: reports, error: repError } = await client
+                const { data: monthlyReports, error: repError } = await client
                     .from('pmw_reports')
                     .select('*')
                     .eq('mesin', mesin)
-                    .eq('tanggal', targetTanggal)
+                    .gte('tanggal', awalBulan)
+                    .lte('tanggal', `${akhirBulan} 23:59:59.999`)
                     .order('id', { ascending: true });
 
                 if (repError) throw repError;
+
+                const targetTanggal = getCalendarDate(logData.tanggal);
+                const reports = monthlyReports.filter(
+                    report => getCalendarDate(report.tanggal) === targetTanggal
+                );
 
                 document.getElementById('docMesin').innerText = logData.mesin;
                 document.getElementById('docTanggalPengecekan').innerText = formatTanggalId(logData.tanggal);
