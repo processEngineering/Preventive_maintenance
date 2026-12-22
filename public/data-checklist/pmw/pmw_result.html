@@ -718,12 +718,26 @@
         // Format Tanggal untuk Tampilan Indonesia
         function formatTanggalId(dateStr) {
             if(!dateStr) return "-";
-            const options = { day: '2-digit', month: 'long', year: 'numeric' };
+            const options = { day: '2-digit', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' };
             return new Date(dateStr).toLocaleDateString('id-ID', options);
         }
 
         function getCalendarDate(value) {
-            return /^\d{4}-\d{2}-\d{2}/.exec(String(value || ''))?.[0] || null;
+            const rawValue = String(value || '');
+            if (/^\d{4}-\d{2}-\d{2}$/.test(rawValue)) return rawValue;
+
+            const date = new Date(rawValue);
+            if (Number.isNaN(date.getTime())) return null;
+
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Jakarta',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).formatToParts(date);
+            const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
+            const { year, month, day } = fields;
+            return `${year}-${month}-${day}`;
         }
 
         // --- INIT: Memuat Daftar Mesin Unik ke dalam Dropdown sesuai bulan yg dipilih ---
@@ -882,61 +896,59 @@
                     availableReportDates
                 });
 
+                if (reports.length === 0) {
+                    const message = monthlyReports.length === 0
+                        ? `Tidak ada rincian checklist untuk ${mesin} pada bulan ${bulanThn}. Tanda tangan tidak ditampilkan dan PDF tidak dapat dibuat tanpa rincian.`
+                        : `Ada ${monthlyReports.length} rincian pada bulan ini, tetapi tidak ada yang cocok dengan tanggal laporan ${formatTanggalId(logData.tanggal)}. Tanda tangan tidak ditampilkan dan PDF tidak dapat dibuat tanpa rincian yang cocok. Tanggal rincian tersedia: ${[...reportDates].sort().join(', ')}.`;
+                    emptyState.textContent = message;
+                    emptyState.style.display = 'block';
+                    printableContent.style.display = 'none';
+                    btnPrint.style.display = 'none';
+                    return;
+                }
+
                 document.getElementById('docMesin').innerText = logData.mesin;
                 document.getElementById('docTanggalPengecekan').innerText = formatTanggalId(logData.tanggal);
 
                 const tbody = document.getElementById('docTableBody');
                 tbody.innerHTML = '';
 
-                if (reports.length === 0) {
-                    const row = tbody.insertRow();
-                    const cell = row.insertCell();
-                    cell.colSpan = 8;
-                    if (monthlyReports.length === 0) {
-                        cell.textContent = `Tidak ada rincian checklist untuk ${mesin} pada bulan ${bulanThn}. Tanda tangan tersimpan terpisah dari rincian.`;
-                    } else {
-                        const availableDates = [...reportDates].sort();
-                        cell.textContent = `Ada ${monthlyReports.length} rincian pada bulan ini, tetapi tidak ada yang cocok dengan tanggal laporan ${formatTanggalId(logData.tanggal)}. Tanggal rincian tersedia: ${availableDates.join(', ')}.`;
-                    }
-                } else {
-                    reports.forEach((rep, idx) => {
-                        let cekB = rep.kondisi === 'B' ? '&#10003;' : '';
-                        let cekC = rep.kondisi === 'C' ? '&#10003;' : '';
-                        let cekK = rep.kondisi === 'K' ? '&#10003;' : '';
+                reports.forEach((rep, idx) => {
+                    let cekB = rep.kondisi === 'B' ? '&#10003;' : '';
+                    let cekC = rep.kondisi === 'C' ? '&#10003;' : '';
+                    let cekK = rep.kondisi === 'K' ? '&#10003;' : '';
 
-                        const actionTeksRaw = actionTexts[idx] || "OK / CEK";
-                        const parts = actionTeksRaw.split('/');
-                        const opt1 = parts[0] ? parts[0].trim() : "OK";
-                        const opt2 = parts[1] ? parts[1].trim() : "";
+                    const actionTeksRaw = actionTexts[idx] || "OK / CEK";
+                    const parts = actionTeksRaw.split('/');
+                    const opt1 = parts[0] ? parts[0].trim() : "OK";
+                    const opt2 = parts[1] ? parts[1].trim() : "";
 
-                        const checkedBox = '&#9745;';
-                        const emptyBox = '&#9744;';
+                    const checkedBox = '&#9745;';
+                    const emptyBox = '&#9744;';
 
-                        let box1 = rep.action_text === opt1 ? checkedBox : emptyBox;
-                        let box2 = rep.action_text === opt2 ? checkedBox : emptyBox;
+                    let box1 = rep.action_text === opt1 ? checkedBox : emptyBox;
+                    let box2 = rep.action_text === opt2 ? checkedBox : emptyBox;
 
-                        // Perbaikan HTML render memastikan text panjang tidak hancur
-                        let actionHTML = `
-                            <div class="action-box-container">
-                                <div class="action-box-item"><span style="font-size:14px; line-height:1;">${box1}</span> <span>${opt1}</span></div>
-                                ${opt2 ? `<div class="action-box-item"><span style="font-size:14px; line-height:1;">${box2}</span> <span>${opt2}</span></div>` : ''}
-                            </div>
-                        `;
+                    const actionHTML = `
+                        <div class="action-box-container">
+                            <div class="action-box-item"><span style="font-size:14px; line-height:1;">${box1}</span> <span>${opt1}</span></div>
+                            ${opt2 ? `<div class="action-box-item"><span style="font-size:14px; line-height:1;">${box2}</span> <span>${opt2}</span></div>` : ''}
+                        </div>
+                    `;
 
-                        const tr = document.createElement('tr');
-                        tr.innerHTML = `
-                            <td>${idx + 1}</td>
-                            <td class="align-left">${rep.prosedur_preventive || '-'}</td>
-                            <td>${rep.standart || '-'}</td>
-                            <td class="checkmark">${cekB}</td>
-                            <td class="checkmark">${cekC}</td>
-                            <td class="checkmark">${cekK}</td>
-                            <td>${actionHTML}</td>
-                            <td>${rep.catatan || ''}</td>
-                        `;
-                        tbody.appendChild(tr);
-                    });
-                }
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `
+                        <td>${idx + 1}</td>
+                        <td class="align-left">${rep.prosedur_preventive || '-'}</td>
+                        <td>${rep.standart || '-'}</td>
+                        <td class="checkmark">${cekB}</td>
+                        <td class="checkmark">${cekC}</td>
+                        <td class="checkmark">${cekK}</td>
+                        <td>${actionHTML}</td>
+                        <td>${rep.catatan || ''}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
 
                 renderSignature('Operator', logData.pic, logData.ttd_operator);
                 renderSignature('Spv', logData.spv_name, logData.ttd_spv);

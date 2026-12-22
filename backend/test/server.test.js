@@ -14,6 +14,7 @@ let publicRoot;
 let queryError;
 const queries = [];
 let authUser;
+let pmwDetailExists = false;
 const sessions = new Map();
 const setupTokens = new Set();
 const queryValues = [];
@@ -114,6 +115,9 @@ const pool = {
     }
     if (sql.includes('INSERT INTO public.app_signature_files')) {
       return { rows: [{ object_key: values[1] }] };
+    }
+    if (sql.includes('UPDATE public."pmw_log"') && sql.includes('public."pmw_reports"')) {
+      return { rows: pmwDetailExists ? [{ id: 'pmw-log-1' }] : [] };
     }
     if (sql.includes('SELECT content_type, file_data')) {
       return { rows: [{ content_type: 'image/png', file_data: Buffer.from([1, 2, 3]) }] };
@@ -720,6 +724,62 @@ test('CHSLR approval fields are writable only through the matching workflow role
     assert.equal(superintendentUpdate.status, 200);
   } finally {
     authUser.jabatan = originalRole;
+  }
+});
+
+test('PMW approval requires checklist details for the report machine and date', async () => {
+  const originalRole = authUser.jabatan;
+  const approvalCases = [
+    {
+      role: 'SUPERVISOR | KOORDINATOR',
+      fields: { spv_name: 'Test Supervisor', ttd_spv: 'sig.png' }
+    },
+    {
+      role: 'SUPERINTENDENT',
+      fields: { supt_name: 'Test Superintendent', ttd_supt: 'sig.png' }
+    }
+  ];
+
+  try {
+    chslrColumns.pmw_log = [
+      'id', 'tanggal', 'mesin', 'pic', 'ttd_operator',
+      'spv_name', 'ttd_spv', 'supt_name', 'ttd_supt'
+    ];
+    chslrColumns.pmw_reports = [
+      'id', 'tanggal', 'mesin', 'dept', 'prosedur_preventive',
+      'standart', 'kondisi', 'action_text', 'catatan'
+    ];
+
+    for (const approvalCase of approvalCases) {
+      authUser.jabatan = approvalCase.role;
+      const cookie = await createSessionCookie();
+      const url = `${baseUrl}/api/data/pmw_log?eq[id]=pmw-log-1`;
+      const requestOptions = {
+        method: 'PATCH',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify(approvalCase.fields)
+      };
+
+      pmwDetailExists = false;
+      const rejected = await fetch(url, requestOptions);
+      assert.equal(rejected.status, 409);
+      assert.match((await rejected.json()).error.message, /checklist details are required/);
+
+      const guardSql = queries.findLast((sql) =>
+        sql.includes('UPDATE public."pmw_log"') && sql.includes('public."pmw_reports"')
+      );
+      assert.match(guardSql, /reports\."mesin"/);
+      assert.match(guardSql, /reports\."tanggal"::date/);
+
+      pmwDetailExists = true;
+      const approved = await fetch(url, requestOptions);
+      assert.equal(approved.status, 200);
+    }
+  } finally {
+    authUser.jabatan = originalRole;
+    pmwDetailExists = false;
+    delete chslrColumns.pmw_log;
+    delete chslrColumns.pmw_reports;
   }
 });
 

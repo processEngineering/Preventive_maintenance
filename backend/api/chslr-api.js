@@ -906,16 +906,38 @@ async function handleTableRequest(req, res, pool, url, profile, table) {
       response(res, 403, { data: null, error: { message: 'This role cannot update these checklist fields' } });
       return;
     }
+    const requiresPmwDetails = table === 'pmw_log' &&
+      ['spv_name', 'ttd_spv', 'supt_name', 'ttd_supt'].some((column) =>
+        Object.hasOwn(body, column)
+      );
     const assignments = patchColumns.map((column) => {
       values.push(body[column]);
       return `${quoteIdentifier(column)} = $${values.length}`;
     });
+    const pmwDetailsGuard = requiresPmwDetails
+      ? ` AND EXISTS (
+          SELECT 1
+          FROM public.${quoteIdentifier('pmw_reports')} AS reports
+          WHERE reports.${quoteIdentifier('mesin')} = ${quoteIdentifier(table)}.${quoteIdentifier('mesin')}
+            AND (
+              reports.${quoteIdentifier('tanggal')}::date = ${quoteIdentifier(table)}.${quoteIdentifier('tanggal')}::date
+              OR reports.${quoteIdentifier('tanggal')}::date = (${quoteIdentifier(table)}.${quoteIdentifier('tanggal')} AT TIME ZONE 'Asia/Jakarta')::date
+            )
+        )`
+      : '';
     result = await pool.query(
       `UPDATE public.${quoteIdentifier(table)} AS ${quoteIdentifier(table)}
-       SET ${assignments.join(', ')}${where}
+       SET ${assignments.join(', ')}${where}${pmwDetailsGuard}
        RETURNING *`,
       values
     );
+    if (requiresPmwDetails && result.rows.length === 0) {
+      response(res, 409, {
+        data: null,
+        error: { message: 'PMW checklist details are required before the report can be approved' }
+      });
+      return;
+    }
     response(res, 200, { data: result.rows, error: null });
     return;
   }

@@ -551,6 +551,7 @@
 
         // State & Variabel Global
         let currentLogId = null;
+        let currentLogData = null;
         const canvas = document.getElementById('suptSignaturePad');
         const ctx = canvas.getContext('2d');
         let isDrawing = false;
@@ -559,8 +560,46 @@
         // Utility: Format Tanggal
         function formatDate(dateStr) {
             if(!dateStr) return "-";
-            const options = { day: 'numeric', month: 'short', year: 'numeric' };
+            const options = { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' };
             return new Date(dateStr).toLocaleDateString('id-ID', options);
+        }
+
+        function getCalendarDate(value) {
+            const rawValue = String(value || '');
+            if (/^\d{4}-\d{2}-\d{2}$/.test(rawValue)) return rawValue;
+
+            const date = new Date(rawValue);
+            if (Number.isNaN(date.getTime())) return null;
+
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Jakarta',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).formatToParts(date);
+            const fields = Object.fromEntries(parts.map(part => [part.type, part.value]));
+            const { year, month, day } = fields;
+            return `${year}-${month}-${day}`;
+        }
+
+        async function loadReportsForLog(logData) {
+            const dateKey = getCalendarDate(logData.tanggal);
+            if (!dateKey) throw new Error('Tanggal laporan tidak valid.');
+
+            const [year, month] = dateKey.split('-');
+            const lastDay = new Date(Number(year), Number(month), 0).getDate();
+            const startDate = `${year}-${month}-01`;
+            const endDate = `${year}-${month}-${String(lastDay).padStart(2, '0')}`;
+            const { data, error } = await mtcApi
+                .from('pmw_reports')
+                .select('*')
+                .eq('mesin', logData.mesin)
+                .gte('tanggal', startDate)
+                .lte('tanggal', `${endDate} 23:59:59.999`)
+                .order('id', { ascending: true });
+
+            if (error) throw error;
+            return (data || []).filter(report => getCalendarDate(report.tanggal) === dateKey);
         }
 
         // --- 2. LOAD DATA LOG (KARTU) ---
@@ -626,17 +665,24 @@
 
         // --- 3. BUKA MODAL DETAIL ---
         async function openDetail(logData) {
-            currentLogId = logData.id; // Simpan ID untuk update nanti
+            currentLogId = logData.id;
+            currentLogData = logData;
 
             const modal = document.getElementById('detailModal');
             const modalLoading = document.getElementById('modalLoading');
             const modalContent = document.getElementById('modalContent');
             const tableBody = document.getElementById('detailTableBody');
+            const suptWaiting = document.getElementById('suptWaitingSection');
+            const suptForm = document.getElementById('suptFormSection');
+            const suptApproved = document.getElementById('suptApprovedSection');
 
             // Reset UI Modal
             modalLoading.style.display = 'block';
             modalContent.style.display = 'none';
             tableBody.innerHTML = '';
+            suptWaiting.style.display = 'none';
+            suptForm.style.display = 'none';
+            suptApproved.style.display = 'none';
             modal.classList.add('active');
 
             // 1. Isi Info Area Abu-abu (Data Operator)
@@ -654,46 +700,11 @@
                 dtSpvName.style.color = "#ef4444"; // Merah karena belum
             }
 
-            // 3. Atur Visibilitas Area Superintendent
-            const suptWaiting = document.getElementById('suptWaitingSection');
-            const suptForm = document.getElementById('suptFormSection');
-            const suptApproved = document.getElementById('suptApprovedSection');
-
-            // Hide all first
-            suptWaiting.style.display = 'none';
-            suptForm.style.display = 'none';
-            suptApproved.style.display = 'none';
-
-            if (logData.supt_name) {
-                // KONDISI C: Sudah disetujui Supt -> Tampilkan Preview
-                suptApproved.style.display = 'flex';
-                document.getElementById('suptNameTxt').innerText = logData.supt_name;
-                document.getElementById('suptSigImg').src = logData.ttd_supt;
-            } else if (logData.spv_name) {
-                // KONDISI B: Sudah SPV, tapi Supt belum -> Buka Form Supt
-                suptForm.style.display = 'block';
-                document.getElementById('suptNameInput').value = '';
-                clearSignature();
-                // Delay resize agar kanvas membaca ukuran akurat setelah modal muncul
-                setTimeout(resizeCanvas, 350); 
-            } else {
-                // KONDISI A: SPV saja belum -> Kunci
-                suptWaiting.style.display = 'flex';
-            }
-
             try {
-                // Tarik rincian checklist
-                const { data: reports, error } = await mtcApi
-                    .from('pmw_reports')
-                    .select('*')
-                    .eq('tanggal', logData.tanggal)
-                    .eq('mesin', logData.mesin)
-                    .order('id', { ascending: true });
-
-                if (error) throw error;
+                const reports = await loadReportsForLog(logData);
 
                 if (reports.length === 0) {
-                    tableBody.innerHTML = `<tr><td colspan="6" style="text-align:center;">Data rincian tidak ditemukan</td></tr>`;
+                    tableBody.innerHTML = `<tr><td colspan="6" style="text-align:center;">Data rincian tidak ditemukan. Pengesahan dinonaktifkan.</td></tr>`;
                 } else {
                     reports.forEach((rep, idx) => {
                         let badgeClass = 'badge-B';
@@ -711,6 +722,19 @@
                         `;
                         tableBody.appendChild(tr);
                     });
+
+                    if (logData.supt_name) {
+                        suptApproved.style.display = 'flex';
+                        document.getElementById('suptNameTxt').innerText = logData.supt_name;
+                        document.getElementById('suptSigImg').src = logData.ttd_supt;
+                    } else if (logData.spv_name) {
+                        suptForm.style.display = 'block';
+                        document.getElementById('suptNameInput').value = '';
+                        clearSignature();
+                        setTimeout(resizeCanvas, 350);
+                    } else {
+                        suptWaiting.style.display = 'flex';
+                    }
                 }
 
                 modalLoading.style.display = 'none';
@@ -743,6 +767,11 @@
             btnSubmit.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Menyimpan...';
 
             try {
+                const reports = await loadReportsForLog(currentLogData);
+                if (reports.length === 0) {
+                    throw new Error('Rincian checklist tidak ditemukan. Laporan ini tidak dapat disahkan.');
+                }
+
                 // Update tabel pmw_log
                 const { error } = await mtcApi
                     .from('pmw_log')
