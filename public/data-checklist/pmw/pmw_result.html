@@ -900,7 +900,7 @@
             }
         }
 
-        // --- FUNGSI EXPORT PDF (DIJAMIN 1 HALAMAN PRESISI) ---
+        // --- EXPORT PDF ---
         async function exportPDF() {
             const printableContent = document.getElementById('printableContent');
             if (printableContent.style.display === 'none') {
@@ -910,6 +910,7 @@
 
             const overlay = document.getElementById('loadingOverlayPDF');
             overlay.style.display = 'flex';
+            let container;
 
             try {
                 const originalElement = document.getElementById('documentArea');
@@ -925,9 +926,10 @@
                 clonedElement.style.margin = '0';
                 clonedElement.style.padding = '10mm 15mm'; // Kompres padding luar
                 clonedElement.style.width = `${A4_WIDTH_PX}px`;
-                clonedElement.style.height = `${A4_HEIGHT_PX}px`; // Fix limit max tinggi ke A4
-                clonedElement.style.maxHeight = `${A4_HEIGHT_PX}px`; 
-                clonedElement.style.overflow = 'hidden'; // Menjamin elemen tidak bocor ke page 2
+                clonedElement.style.height = 'auto';
+                clonedElement.style.minHeight = `${A4_HEIGHT_PX}px`;
+                clonedElement.style.maxHeight = 'none';
+                clonedElement.style.overflow = 'visible';
                 clonedElement.style.boxSizing = 'border-box';
                 clonedElement.style.background = 'white';
                 clonedElement.style.position = 'relative';
@@ -956,7 +958,7 @@
                     el.style.marginBottom = '2px';
                 });
 
-                const container = document.createElement('div');
+                container = document.createElement('div');
                 container.id = 'pdf-export-container';
                 container.style.position = 'fixed';
                 container.style.top = '0';
@@ -968,6 +970,7 @@
                 document.body.appendChild(container);
 
                 await new Promise(resolve => setTimeout(resolve, 500));
+                const exportHeight = Math.max(A4_HEIGHT_PX, clonedElement.scrollHeight);
 
                 const mesinEl = document.getElementById('docMesin');
                 const dateInput = document.getElementById('filterBulan').value;
@@ -992,12 +995,14 @@
                     margin: 0,
                     filename: namaFile,
                     image: { type: 'jpeg', quality: 0.98 },
+                    pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.signature-area'] },
                     html2canvas: { 
                         scale: 2, 
                         useCORS: true,
                         width: A4_WIDTH_PX,
-                        height: A4_HEIGHT_PX, // Paksa html2canvas memotret batas tinggi maksimal saja
+                        height: exportHeight,
                         windowWidth: A4_WIDTH_PX, 
+                        windowHeight: exportHeight,
                         scrollX: 0,
                         scrollY: 0,
                         x: 0,
@@ -1008,12 +1013,11 @@
 
                 await html2pdf().set(opt).from(clonedElement).save();
 
-                document.body.removeChild(container);
-
             } catch (error) {
                 console.error("Gagal menyimpan PDF:", error);
                 alert("Maaf, terjadi kesalahan saat mengekspor dokumen ke PDF.");
             } finally {
+                if (container && container.parentNode) container.parentNode.removeChild(container);
                 overlay.style.display = 'none';
             }
         }
