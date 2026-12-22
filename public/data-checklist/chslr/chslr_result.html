@@ -424,17 +424,26 @@
         }
         const _sb = window.mtcApiClient;
 
-        function showSignature(container, src, className, legacyKey) {
+        function getSignatureFallbackUrl(key) {
+            if (typeof key !== 'string') return null;
+            if (/^sig_chslr_[A-Za-z0-9._-]+\.png$/.test(key)) {
+                return '../../assets/images/signature/paraf pelaksana.jpeg';
+            }
+            if (/^sig_koor_[A-Za-z0-9._-]+\.png$/.test(key)) {
+                return '../../assets/images/signature/paraf koordinator.png';
+            }
+            return null;
+        }
+
+        function showSignature(container, src, className, key) {
             const image = document.createElement('img');
             image.className = className;
             image.crossOrigin = 'anonymous';
 
-            const legacyUrl = legacyKey
-                ? _sb.storage.from('signatures').getLegacyPublicUrl(legacyKey)
-                : null;
-            if (legacyUrl) {
+            const fallbackUrl = getSignatureFallbackUrl(key);
+            if (fallbackUrl) {
                 image.addEventListener('error', () => {
-                    image.src = legacyUrl;
+                    image.src = fallbackUrl;
                 }, { once: true });
             }
 
@@ -728,11 +737,11 @@
                 cellPel.className = "col-date";
                 if(dayRes.length > 0) {
                     let pUrl = dayRes[0].signature;
-                    const legacyKey = pUrl && pUrl.endsWith('.png') ? pUrl : null;
-                    if(legacyKey) {
+                    const signatureKey = pUrl && pUrl.endsWith('.png') ? pUrl : null;
+                    if(signatureKey) {
                         pUrl = _sb.storage.from('signatures').getPublicUrl(pUrl).data.publicUrl;
                     }
-                    showSignature(cellPel, pUrl, 'sig-img', legacyKey);
+                    showSignature(cellPel, pUrl, 'sig-img', signatureKey);
                 }
 
                 // 2. Koordinator
@@ -743,11 +752,11 @@
                 // Pastikan ada data hari itu & ada TTD di database
                 if(hasData && log && log.signature_koordinator) {
                     let kUrl = log.signature_koordinator;
-                    const legacyKey = kUrl.endsWith('.png') ? kUrl : null;
-                    if(legacyKey) {
+                    const signatureKey = kUrl.endsWith('.png') ? kUrl : null;
+                    if(signatureKey) {
                         kUrl = _sb.storage.from('signatures').getPublicUrl(kUrl).data.publicUrl;
                     }
-                    showSignature(cellCek, kUrl, 'sig-img', legacyKey);
+                    showSignature(cellCek, kUrl, 'sig-img', signatureKey);
                 }
             }
 
@@ -758,11 +767,11 @@
             // LOGIKA: Jika Log ada DAN kolom signature_superintendent tidak kosong/null
             if(log && log.signature_superintendent) {
                 let sUrl = log.signature_superintendent;
-                const legacyKey = sUrl.endsWith('.png') ? sUrl : null;
-                if(legacyKey) {
+                const signatureKey = sUrl.endsWith('.png') ? sUrl : null;
+                if(signatureKey) {
                     sUrl = _sb.storage.from('signatures').getPublicUrl(sUrl).data.publicUrl;
                 }
-                showSignature(supBox, sUrl, 'super-img', legacyKey);
+                showSignature(supBox, sUrl, 'super-img', signatureKey);
                 supName.innerText = `${log.superintendent_nama || '........................'}`;
             } else {
                 supBox.innerHTML = "";
