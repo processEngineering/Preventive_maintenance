@@ -788,6 +788,13 @@
             const akhirBulanDate = new Date(tahun, bulan, 0);
             const akhirBulan = `${tahun}-${bulan}-${akhirBulanDate.getDate()}`;
 
+            console.info('[PMW report] Search filters', {
+                machine: mesin,
+                month: bulanThn,
+                startDate: awalBulan,
+                endDate: akhirBulan
+            });
+
             const emptyState = document.getElementById('emptyState');
             const printableContent = document.getElementById('printableContent');
             const btnPrint = document.getElementById('btnPrint');
@@ -807,7 +814,21 @@
                     .order('tanggal', { ascending: false })
                     .order('id', { ascending: false });
 
-                if (logError) throw logError;
+                if (logError) {
+                    console.error('[PMW report] pmw_log query failed', logError);
+                    throw logError;
+                }
+                console.info('[PMW report] pmw_log rows', {
+                    count: logRows?.length || 0,
+                    rows: (logRows || []).map(log => ({
+                        id: log.id,
+                        machine: log.mesin,
+                        date: log.tanggal,
+                        hasOperatorSignature: Boolean(log.ttd_operator),
+                        hasSupervisorSignature: Boolean(log.ttd_spv),
+                        hasSuperintendentSignature: Boolean(log.ttd_supt)
+                    }))
+                });
                 if (!logRows || logRows.length === 0) {
                     const namaBulan = new Date(`${bulanThn}-01`).toLocaleString('id-ID', { month: 'long', year: 'numeric' });
                     emptyState.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:var(--danger)"></i><br>Laporan untuk Mesin <b>${mesin}</b> pada bulan <b>${namaBulan}</b> tidak ditemukan.`;
@@ -822,11 +843,30 @@
                     .lte('tanggal', `${akhirBulan} 23:59:59.999`)
                     .order('id', { ascending: true });
 
-                if (repError) throw repError;
-
-                const reportDates = new Set(
+                if (repError) {
+                    console.error('[PMW report] pmw_reports query failed', repError);
+                    throw repError;
+                }
+                const availableReportDates = [...new Set(
                     monthlyReports.map(report => getCalendarDate(report.tanggal)).filter(Boolean)
-                );
+                )].sort();
+                console.info('[PMW report] pmw_reports rows', {
+                    count: monthlyReports.length,
+                    dates: availableReportDates,
+                    fields: monthlyReports[0] ? Object.keys(monthlyReports[0]) : [],
+                    sample: monthlyReports.slice(0, 5).map(report => ({
+                        id: report.id,
+                        machine: report.mesin,
+                        date: report.tanggal,
+                        hasProcedure: Boolean(report.prosedur_preventive),
+                        hasStandard: Boolean(report.standart),
+                        condition: report.kondisi || null,
+                        hasAction: Boolean(report.action_text),
+                        hasNote: Boolean(report.catatan)
+                    }))
+                });
+
+                const reportDates = new Set(availableReportDates);
                 const logData = logRows.find(
                     log => reportDates.has(getCalendarDate(log.tanggal))
                 ) || logRows[0];
@@ -834,6 +874,13 @@
                 const reports = monthlyReports.filter(
                     report => getCalendarDate(report.tanggal) === targetTanggal
                 );
+                console.info('[PMW report] Log/detail match', {
+                    selectedLogId: logData.id,
+                    selectedLogDate: logData.tanggal,
+                    selectedDateKey: targetTanggal,
+                    matchingDetailCount: reports.length,
+                    availableReportDates
+                });
 
                 document.getElementById('docMesin').innerText = logData.mesin;
                 document.getElementById('docTanggalPengecekan').innerText = formatTanggalId(logData.tanggal);
